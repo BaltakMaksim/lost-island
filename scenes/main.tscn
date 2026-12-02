@@ -1,0 +1,45 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/Main.cs" id="1_main"]
+[ext_resource type="Script" path="res://scripts/WorldGenerator.cs" id="2_world"]
+[ext_resource type="Script" path="res://scripts/DayNightCycle.cs" id="3_sun"]
+[ext_resource type="Script" path="res://scripts/PlayerController.cs" id="4_player"]
+[ext_resource type="Script" path="res://scripts/Interactor.cs" id="5_interactor"]
+[ext_resource type="Script" path="res://scripts/PlayerStats.cs" id="6_stats"]
+[ext_resource type="Script" path="res://scripts/Inventory.cs" id="7_inventory"]
+[ext_resource type="Script" path="res://scripts/Hud.cs" id="8_hud"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
+radius = 0.4
+height = 1.8
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="World" type="Node3D" parent="."]
+script = ExtResource("2_world")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+script = ExtResource("3_sun")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+collision_mask = 3
+script = ExtResource("4_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+position = Vector3(0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_body")
+
+[node name="Camera3D" type="Camera3D" parent="Player"]
+position = Vector3(0, 1.6, 0)
+current = true
+script = ExtResource("5_interactor")
+
+[node name="Stats" type="Node" parent="Player"]
+script = ExtResource("6_stats")
+
+[node name="Inventory" type="Node" parent="Player"]
+script = ExtResource("7_inventory")
+
+[node name="Hud" type="CanvasLayer" parent="."]
+script = ExtResource("8_hud")

@@ -1,0 +1,14 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# .NET build artifacts
+bin/
+obj/
+# logs
+*.log
+
+# Visual Studio
+.vs/
+*.user
+*.slnx

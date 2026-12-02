@@ -23,17 +23,23 @@ public partial class GameManager : Node
 
 	private readonly List<Campfire> _campfires = new();
 	private bool _eveningWarned;
+	private bool _Frozen; // debug only: hold the clock to judge the light
 
 	public override void _EnterTree()
 	{
 		Instance = this;
 		if (OS.GetCmdlineUserArgs().Contains("--debug-night"))
 			TimeOfDay = 0.82f; // 19:40, dark
+		if (OS.GetCmdlineUserArgs().Contains("--debug-dusk"))
+		{
+			TimeOfDay = 0.735f; // 17:38, sun just above the ridge
+			_Frozen = true; // hold the light so the look can be judged
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		if (IsGameOver)
+		if (IsGameOver || _Frozen)
 			return;
 
 		TimeOfDay += (float)(delta / SecondsPerDay);

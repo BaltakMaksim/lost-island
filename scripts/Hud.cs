@@ -23,6 +23,7 @@ public partial class Hud : CanvasLayer
 	private Label _endTitle = null!, _endReason = null!;
 	private Label _endRestart = null!;
 	private RichTextLabel _log = null!;
+	private TextureRect _vignette = null!;
 	private readonly List<string> _logLines = new();
 
 	public override void _Ready()
@@ -37,6 +38,7 @@ public partial class Hud : CanvasLayer
 		_root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		AddChild(_root);
 
+		BuildVignette();
 		BuildStats();
 		BuildClock();
 		BuildCrosshair();
@@ -220,6 +222,37 @@ public partial class Hud : CanvasLayer
 		_log.AddThemeFontSizeOverride("normal_font_size", 12);
 		_log.AddThemeColorOverride("default_color", new Color(1f, 1f, 1f, 0.9f));
 		_root.AddChild(_log);
+	}
+
+	/// <summary>Soft dark corners: the framed-poster look.</summary>
+	private void BuildVignette()
+	{
+		var gradient = new Gradient();
+		gradient.Colors = new[]
+		{
+			new Color(0.02f, 0.02f, 0.07f, 0f),
+			new Color(0.02f, 0.02f, 0.07f, 0f),
+			new Color(0.02f, 0.02f, 0.07f, 0.55f),
+		};
+		gradient.Offsets = new[] { 0f, 0.52f, 1f };
+
+		_vignette = new TextureRect
+		{
+			Texture = new GradientTexture2D
+			{
+				Gradient = gradient,
+				Fill = GradientTexture2D.FillEnum.Radial,
+				FillFrom = new Vector2(0.5f, 0.5f),
+				FillTo = new Vector2(1.0f, 0.55f),
+				Width = 256,
+				Height = 256,
+			},
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_vignette.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		_root.AddChild(_vignette);
 	}
 
 	private void BuildCraft()

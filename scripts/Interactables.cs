@@ -49,7 +49,9 @@ public partial class ResourceNode : Interactable
 
 		_depleted = false;
 		_hits = 0;
-		foreach (var child in GetChildren())
+		// Recursive: foliage hangs under a sway node. `owned: false` is required —
+		// meshes built in code are not scene-owned and the default skips them.
+		foreach (var child in FindChildren("*", "MeshInstance3D", true, false))
 			if (child is MeshInstance3D m)
 				m.Visible = true;
 	}
@@ -130,7 +132,7 @@ public partial class ResourceNode : Interactable
 	{
 		_depleted = true;
 		_respawnLeft = respawnSeconds;
-		foreach (var child in GetChildren())
+		foreach (var child in FindChildren("*", "MeshInstance3D", true, false))
 			if (child is MeshInstance3D m)
 				m.Visible = false;
 	}

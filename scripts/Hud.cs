@@ -30,7 +30,7 @@ public partial class Hud : CanvasLayer
 	{
 		_game = (GameManager)GetNode("/root/GameManager");
 		_player = GetNode<PlayerController>("../Player");
-		_interactor = GetNode<Interactor>("../Player/Camera3D");
+		_interactor = GetNode<Interactor>("../Player/CameraPivot/Camera3D");
 		_stats = GetNode<PlayerStats>("../Player/Stats");
 		_inventory = GetNode<Inventory>("../Player/Inventory");
 
@@ -54,6 +54,7 @@ public partial class Hud : CanvasLayer
 
 		_game.Say("День 1. Придёт зима: нужна еда, вода и огонь.");
 		_game.Say("WASD — идти, Shift — бег, E — действие, Tab — крафт.");
+		_game.Say("V — вид от 1-го/3-го лица, C — камера назад, Space/Ctrl — всплыть/нырнуть.");
 
 		RefreshHotbar();
 		RefreshCraft();

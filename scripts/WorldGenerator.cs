@@ -29,6 +29,20 @@ public partial class WorldGenerator : Node3D
 	private const string BushModelPath = "res://models/kit/round-bush-cd2ac0.glb";
 	private const float BushHeight = 0.9f;
 
+	// Meadow ground cover, same kit and same vertex-colour palette as the trees.
+	// Wildflowers ride along as a rarer variant: they break up the repetition of the
+	// tufts, and a field of nothing but flowers would read as a flower bed.
+	private static readonly (string Path, float Height, float Weight)[] MeadowModels =
+	{
+		("res://models/kit/grass-tuft-a40a08.glb", 0.62f, 3.6f),
+		("res://models/kit/wildflower-68d3a1.glb", 0.58f, 1f),
+	};
+	// Reeds belong where the ground meets the water, which no grass band covers.
+	private static readonly (string Path, float Height, float Weight)[] ReedModels =
+	{
+		("res://models/kit/cattail-reed-6abbb3.glb", 1.45f, 1f),
+	};
+
 	// The rock models are flat-topped boulders, so their height drives the
 	// scale and the footprint comes out with them.
 	private static readonly (string Path, float Height)[] RockModels =
@@ -41,6 +55,16 @@ public partial class WorldGenerator : Node3D
 	private readonly List<(PackedScene Scene, float Height)> _treeScenes = new();
 	private readonly List<(PackedScene Scene, float Height)> _rockScenes = new();
 	private PackedScene? _bushScene;
+
+	// Meadow grass is instanced geometry rather than nodes: a few thousand tufts
+	// would otherwise be a few thousand scene entries, and their wind is a shader
+	// term instead of a per-frame rotation.
+	private const string GrassShaderPath = "res://shaders/grass.gdshader";
+	private readonly List<ShaderMaterial> _grassMats = new();
+
+	// Cloud banks carry their own slow drift; WindStrength only pushes it faster.
+	private readonly List<(Node3D Bank, float Speed)> _clouds = new();
+	private const float CloudWrap = 620f;
 
 	private FastNoiseLite _noise = null!;
 
@@ -126,6 +150,8 @@ public partial class WorldGenerator : Node3D
 		BuildTerrain();
 		BuildWater();
 		BuildDistantRidges();
+		BuildGrass();
+		BuildClouds();
 
 		var placed = new List<Vector3>();
 		var rng = new RandomNumberGenerator { Seed = 19861201 };
@@ -140,20 +166,31 @@ public partial class WorldGenerator : Node3D
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		if (_windables.Count == 0)
-			return;
-
 		_windTime += (float)delta;
 		float gust = (Mathf.Sin(_windTime * 0.42f) * 0.5f + 0.5f) * 0.65f + 0.35f;
 		float strength = WindStrength * gust;
 
-		foreach (var (sway, phase, amp) in _windables)
+		if (_windables.Count > 0)
+			foreach (var (sway, phase, amp) in _windables)
+			{
+				float t = _windTime * 1.35f + phase;
+				sway.RotationDegrees = new Vector3(
+					Mathf.Sin(t) * amp * strength,
+					0f,
+					Mathf.Cos(t * 0.83f) * amp * strength);
+			}
+
+		// Push the wind envelope into the grass shader every frame — cheap for 3 mats.
+		foreach (var m in _grassMats)
+			m.SetShaderParameter("wind_strength", strength);
+
+		// Slow cloud drift.
+		foreach (var (bank, speed) in _clouds)
 		{
-			float t = _windTime * 1.35f + phase;
-			sway.RotationDegrees = new Vector3(
-				Mathf.Sin(t) * amp * strength,
-				0f,
-				Mathf.Cos(t * 0.83f) * amp * strength);
+			var p = bank.Position;
+			p.X += speed * (float)delta * (0.35f + 0.65f * WindStrength);
+			if (p.X > CloudWrap) p.X = -CloudWrap;
+			bank.Position = p;
 		}
 	}
 
@@ -251,12 +288,17 @@ public partial class WorldGenerator : Node3D
 	{
 		// Backing sea out to the horizon. Same shader, but its 1-quad mesh carries
 		// no waves and the shore term resolves to 0, so it is a flat dark disc
-		// that fog cannot turn into a copy of the sky.
+		// that fog cannot turn into a copy of the sky. Its middle is cut away so
+		// the translucent near sheet above shows the seabed, not this disc twice.
+		// The hole has to stay inside the terrain's own footprint (the height map
+		// is 260 wide, so ±130 from the origin): outside it there is no seabed at
+		// all and the translucent sea would show bare sky — a milky haze on the
+		// water instead of water.
 		AddChild(new MeshInstance3D
 		{
 			Name = "WaterVisual",
 			Mesh = new PlaneMesh { Size = new Vector2(1600f, 1600f) },
-			MaterialOverride = BuildWaterMaterial(),
+			MaterialOverride = BuildWaterMaterial(104f),
 			Position = new Vector3(0f, -0.06f, 0f),
 		});
 
@@ -267,8 +309,8 @@ public partial class WorldGenerator : Node3D
 			Mesh = new PlaneMesh
 			{
 				Size = new Vector2(360f, 360f),
-				SubdivideWidth = 120,
-				SubdivideDepth = 120,
+				SubdivideWidth = 200,
+				SubdivideDepth = 200,
 			},
 			MaterialOverride = BuildWaterMaterial(),
 		});
@@ -297,13 +339,15 @@ public partial class WorldGenerator : Node3D
 	}
 
 	/// <summary>Falls back to the flat material rather than crashing if the shader is missing.</summary>
-	private Material BuildWaterMaterial()
+	private Material BuildWaterMaterial(float holeRadius = 0f)
 	{
 		var shader = GD.Load<Shader>("res://shaders/water.gdshader");
 		if (shader == null)
 			return WaterMat;
 
 		var mat = new ShaderMaterial { Shader = shader };
+		if (holeRadius > 0f)
+			mat.SetShaderParameter("hole_radius", holeRadius);
 		_waterMats.Add(mat);
 		return mat;
 	}
@@ -344,6 +388,230 @@ public partial class WorldGenerator : Node3D
 					RotationDegrees = new Vector3(0f, rng.RandfRange(0f, 90f), 0f),
 				});
 			}
+		}
+	}
+
+	/// <summary>
+	/// Tufts only where the terrain is painted grass: the beach ring and the rocky
+	/// top stay bare, so the ground and its plants tell the same story.  Three
+	/// height bands shift the palette from cool green through to dry olive.
+	/// </summary>
+	private void BuildGrass()
+	{
+		var shader = GD.Load<Shader>(GrassShaderPath);
+		if (shader == null)
+		{
+			GD.PushWarning($"Grass shader '{GrassShaderPath}' not found, skipping meadow grass.");
+			return;
+		}
+
+		var rng = new RandomNumberGenerator { Seed = 4242 };
+
+		var meadow = LoadKitMeshes(MeadowModels);
+		if (meadow.Count == 0)
+		{
+			GD.PushWarning("No kit meadow models found, skipping meadow grass.");
+			return;
+		}
+
+		// Counts run thick enough to close the ground into a sward you walk through,
+		// thinning with height as the meadow gives out; tints only nudge the model's
+		// own vertex colour, warming it where the grass dries out on the ridge.
+		Scatter(rng, shader, meadow, 0.60f, 2.4f, 22000, new Vector3(1f, 1f, 1f), 0.8f, 1.25f);
+		Scatter(rng, shader, meadow, 2.4f, 3.3f, 10000, new Vector3(1.06f, 1f, 0.88f), 0.75f, 1.2f);
+		Scatter(rng, shader, meadow, 3.3f, 4.2f, 4500, new Vector3(1.14f, 1.02f, 0.76f), 0.7f, 1.15f);
+
+		// Reeds fill the wet strip between the waterline and the first grass, the one
+		// height band no meadow covers.
+		var reeds = LoadKitMeshes(ReedModels);
+		if (reeds.Count > 0)
+			Scatter(rng, shader, reeds, 0.05f, 0.62f, 2500, new Vector3(1f, 1f, 1f), 0.8f, 1.3f);
+	}
+
+	/// <summary>
+	/// One instanced patch: spots are thrown across a height band, handed to variants
+	/// by weight, and each variant becomes a single MultiMesh. Its material is its own
+	/// because the material carries that model's numbers: the wind shader bends a share
+	/// of the blade, and a share is only meaningful against the height the mesh was
+	/// authored at.
+	/// </summary>
+	private void Scatter(RandomNumberGenerator rng, Shader shader,
+		List<(Mesh Mesh, float Height, float Weight, float LowY, float InvHeight)> variants,
+		float low, float high, int count, Vector3 tint,
+		float jitterLow = 0.7f, float jitterHigh = 1.4f)
+	{
+		float total = 0f;
+		foreach (var v in variants) total += v.Weight;
+
+		var perVariant = new List<Transform3D>[variants.Count];
+		for (int v = 0; v < variants.Count; v++) perVariant[v] = new List<Transform3D>();
+
+		int placed = 0, guard = 0;
+		while (placed < count && guard++ < count * 40)
+		{
+			Vector3? spot = TryGrassSpot(rng, low, high);
+			if (spot == null) continue;
+
+			float pick = rng.Randf() * total, acc = 0f;
+			int v = variants.Count - 1;
+			for (int i = 0; i < variants.Count; i++)
+			{
+				acc += variants[i].Weight;
+				if (pick <= acc) { v = i; break; }
+			}
+
+			var model = variants[v];
+			// Instance scale is wanted metres over authored metres, so the same jitter
+			// reads as the same handful of centimetres on every model.
+			float s = model.Height * rng.RandfRange(jitterLow, jitterHigh) * model.InvHeight;
+			var basis = Basis.FromEuler(new Vector3(0f, rng.Randf() * Mathf.Tau, 0f))
+				* Basis.FromScale(Vector3.One * s);
+			// The geometry is kept as authored, so its base is lifted to the ground
+			// by the instance rather than by re-cutting the mesh.
+			perVariant[v].Add(new Transform3D(basis,
+				spot.Value - Vector3.Up * (model.LowY * s)));
+			placed++;
+		}
+
+		string kind = low < 0.1f ? "Reeds" : "Grass";
+		for (int v = 0; v < variants.Count; v++)
+		{
+			int n = perVariant[v].Count;
+			if (n == 0) continue;
+
+			var mat = new ShaderMaterial { Shader = shader };
+			mat.SetShaderParameter("tint", tint);
+			mat.SetShaderParameter("base_y", variants[v].LowY);
+			mat.SetShaderParameter("inv_height", variants[v].InvHeight);
+			_grassMats.Add(mat);
+
+			var mm = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				Mesh = variants[v].Mesh,
+				InstanceCount = n,
+			};
+			for (int i = 0; i < n; i++)
+				mm.SetInstanceTransform(i, perVariant[v][i]);
+
+			AddChild(new MultiMeshInstance3D
+			{
+				Name = $"{kind}{v}_{(int)low}to{(int)high}",
+				Multimesh = mm,
+				MaterialOverride = mat,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				CustomAabb = new Aabb(new Vector3(-Size * 0.5f, -1f, -Size * 0.5f), new Vector3(Size, 6f, Size)),
+			});
+		}
+	}
+
+	/// <summary>
+	/// Meshes for a model table, kept exactly as the kit ships them, together with the
+	/// two numbers placing and bending them takes: where the authored geometry starts
+	/// and how tall it is. A MultiMesh wants a bare mesh rather than a node tree, so the
+	/// mesh is read off its node and that node's own scale folded into the measurements.
+	/// </summary>
+	private static List<(Mesh Mesh, float Height, float Weight, float LowY, float InvHeight)>
+		LoadKitMeshes((string Path, float Height, float Weight)[] wanted)
+	{
+		var loaded = new List<(Mesh, float, float, float, float)>();
+		foreach (var (path, height, weight) in wanted)
+		{
+			var scene = GD.Load<PackedScene>(path);
+			if (scene == null)
+			{
+				GD.PushWarning($"Kit model '{path}' not found, ground cover loses one variant.");
+				continue;
+			}
+
+			var inst = scene.Instantiate<Node3D>();
+			foreach (var child in inst.FindChildren("*", "MeshInstance3D", true, false))
+			{
+				if (child is not MeshInstance3D { Mesh: not null } mi) continue;
+				var box = mi.Mesh.GetAabb();
+				// Kit models nest their mesh under nodes carrying their own scale, so
+				// the authored height is only right once that scale is counted in.
+				float k = mi.Transform.Basis.X.Length();
+				if (box.Size.Y * k <= 0.01f) continue;
+
+				loaded.Add((mi.Mesh, height, weight,
+					mi.Transform.Origin.Y + box.Position.Y * k, 1f / (box.Size.Y * k)));
+				break;
+			}
+			inst.Free();
+		}
+		return loaded;
+	}
+
+	/// <summary>
+	/// Rejection sampling: the height band is what decides where grass belongs, so
+	/// a spot is thrown away rather than snapped onto a slope it would float over.
+	/// </summary>
+	private Vector3? TryGrassSpot(RandomNumberGenerator rng, float low, float high)
+	{
+		for (int attempt = 0; attempt < 20; attempt++)
+		{
+			float a = rng.Randf() * Mathf.Tau;
+			float r = Mathf.Sqrt(rng.Randf()) * IslandRadius * 0.97f;
+			float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
+			float h = SampleHeight(x, z);
+			if (h >= low && h <= high)
+				return new Vector3(x, h - 0.03f, z);
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Cloud banks: clusters of chunky puffs, matte and low-poly so they read as
+	/// painted shapes. They are lit like the rest of the world, which is what turns
+	/// them peach at sunset and near-black at night without any extra plumbing.
+	/// </summary>
+	private void BuildClouds()
+	{
+		var rng = new RandomNumberGenerator { Seed = 3311 };
+		var mat = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.94f, 0.96f, 1f),
+			Roughness = 1f,
+			SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled,
+			Metallic = 0f,
+		};
+
+		for (int c = 0; c < 14; c++)
+		{
+			var bank = new Node3D { Name = $"Cloud{c}" };
+			float y = rng.RandfRange(46f, 84f);
+			float a = rng.Randf() * Mathf.Tau;
+			float dist = rng.RandfRange(70f, 340f);
+			bank.Position = new Vector3(Mathf.Cos(a) * dist, y, Mathf.Sin(a) * dist);
+
+			int puffs = (int)rng.RandfRange(4f, 8f);
+			float span = rng.RandfRange(16f, 34f);
+			for (int p = 0; p < puffs; p++)
+			{
+				float r = rng.RandfRange(0.55f, 1f) * span * 0.4f;
+				var puff = new MeshInstance3D
+				{
+					Mesh = new SphereMesh
+					{
+						Radius = r,
+						Height = r * rng.RandfRange(0.5f, 0.72f),
+						RadialSegments = 8,
+						Rings = 5,
+					},
+					MaterialOverride = mat,
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				};
+				puff.Position = new Vector3(
+					rng.RandfRange(-span, span) * 0.5f,
+					rng.RandfRange(-r * 0.15f, r * 0.2f),
+					rng.RandfRange(-span, span) * 0.25f);
+				bank.AddChild(puff);
+			}
+
+			bank.RotationDegrees = new Vector3(0f, rng.RandfRange(0f, 360f), 0f);
+			AddChild(bank);
+			_clouds.Add((bank, rng.RandfRange(0.6f, 1.7f)));
 		}
 	}
 
@@ -662,21 +930,25 @@ public partial class WorldGenerator : Node3D
 		parent.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = pos });
 	}
 
+	private PackedScene? _bonfireScene;
+
+	/// <summary>The Polyfork bonfire: stone ring, logs and animated flames.</summary>
+	private PackedScene BonfireScene => _bonfireScene ??= GD.Load<PackedScene>("res://models/bonfire.glb");
+
 	public Campfire SpawnCampfire(Vector3 pos)
 	{
 		pos.Y = SampleHeight(pos.X, pos.Z);
 		var fire = new Campfire { Name = "Campfire", Position = pos };
 
-		AddMesh(fire, new CylinderMesh { Height = 0.3f, TopRadius = 0.45f, BottomRadius = 0.5f },
-			TrunkMat, new Vector3(0f, 0.15f, 0f));
-		AddMesh(fire, new BoxMesh { Size = new Vector3(0.32f, 0.6f, 0.32f) },
-			new StandardMaterial3D
-			{
-				AlbedoColor = new Color(1f, 0.45f, 0.1f),
-				EmissionEnabled = true,
-				Emission = new Color(1f, 0.45f, 0.08f) * 3f,
-			},
-			new Vector3(0f, 0.55f, 0f));
+		var model = BonfireScene.Instantiate();
+		VertexColors.Enable(model);
+		if (model.FindChild("AnimationPlayer", true, false) is AnimationPlayer ap
+			&& ap.HasAnimation("tick"))
+		{
+			ap.GetAnimation("tick").LoopMode = Animation.LoopModeEnum.Linear;
+			ap.Play("tick");
+		}
+		fire.AddChild(model);
 		fire.AddChild(new CollisionShape3D
 		{
 			Shape = new CylinderShape3D { Height = 0.6f, Radius = 0.55f },

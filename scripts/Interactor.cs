@@ -1,18 +1,28 @@
+using System;
 using Godot;
 
 namespace LostIsland;
 
-/// <summary>Raycast from the camera; hold [interact] to act on what you look at.</summary>
+/// <summary>Raycast along the camera aim; hold [interact] to act on what you look at.</summary>
 public partial class Interactor : Camera3D
 {
 	private const float Reach = 3.4f;
+	private const float EyeHeight = 1.35f;
 
 	public Interactable? Target { get; private set; }
 	public float Progress { get; private set; }
 
 	private PlayerController _player = null!;
 
-	public override void _Ready() => _player = GetParent<PlayerController>();
+	public override void _Ready()
+	{
+		// The camera lives on the third-person arm, so walk up the rig to find the player.
+		Node? node = GetParent();
+		while (node != null && node is not PlayerController)
+			node = node.GetParent();
+		_player = node as PlayerController
+			?? throw new InvalidOperationException("Interactor has to be a descendant of PlayerController");
+	}
 
 	public override void _Process(double delta)
 	{
@@ -33,6 +43,7 @@ public partial class Interactor : Camera3D
 		{
 			Progress = 0f;
 			Target.Interact(_player);
+			_player.PlayPickUp();
 		}
 		else if (!Input.IsActionPressed("interact"))
 		{
@@ -42,8 +53,13 @@ public partial class Interactor : Camera3D
 
 	private Interactable? RayPick()
 	{
-		var from = GlobalPosition;
-		var to = from - GlobalTransform.Basis.Z * Reach;
+		// Aiming happens with the camera, but the ray starts at the character's chest,
+		// otherwise the third-person offset would push the reach behind the player.
+		var from = _player.GlobalPosition + Vector3.Up * EyeHeight;
+		var forward = -GlobalTransform.Basis.Z;
+		if (forward.LengthSquared() < 0.0001f)
+			return null;
+		var to = from + forward.Normalized() * Reach;
 		// 2 = interactables, 4 = water surface.
 		var query = PhysicsRayQueryParameters3D.Create(from, to, 6);
 		var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);

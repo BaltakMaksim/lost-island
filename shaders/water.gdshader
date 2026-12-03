@@ -1,7 +1,11 @@
 shader_type spatial;
 // unshaded + fog_disabled: the sea is painted, not lit. Lit water picks up the
 // orange sky at dusk and dissolves into it, killing the horizon line.
-render_mode blend_mix, depth_draw_opaque, cull_back, unshaded, fog_disabled;
+// cull_disabled: the sheet has to be visible from below when the player dives.
+// Translucency comes from ALPHA below; depth stays opaque, which is what the
+// original look relied on (opaque objects under the sea are drawn before it,
+// so they still blend through).
+render_mode blend_mix, depth_draw_opaque, cull_disabled, unshaded, fog_disabled;
 
 // Firewatch water: flat deep/shallow bands plus one sun glitter path.
 // No normal maps, no noise textures — the look comes from hard color steps.
@@ -12,11 +16,24 @@ uniform vec3 sky_tint = vec3(0.5, 0.6, 0.8);
 uniform float sky_tint_amount = 0.10;
 uniform float brightness = 1.0;
 uniform vec2 sun_dir = vec2(0.0, -1.0);
-uniform float wave_height = 0.06;
+uniform float wave_height = 0.18;
 uniform float wave_speed = 0.5;
 uniform float shore_inner = 50.0;
 uniform float shore_outer = 78.0;
 uniform float shore_alpha = 0.55;
+// Translucency out deep: enough to read the bottom and the submerged player,
+// still dense enough that the sea does not vanish into the floor.
+uniform float deep_alpha = 0.80;
+// Wave read-out: how much the swells darken troughs and brighten crests, and
+// how much white shows on the steepest crests. The sheet is unshaded, so the
+// whole wave pattern has to be painted into ALBEDO.
+uniform float wave_contrast = 0.50;
+uniform float crest_amount = 0.30;
+uniform float ripple_amount = 0.20;
+uniform vec3 crest_color = vec3(0.78, 0.90, 0.92);
+// Radius of the hole punched in the backing sea (0 = no hole, used by the
+// near-field sheet that covers the island).
+uniform float hole_radius = 0.0;
 
 varying vec3 wpos;
 
@@ -36,13 +53,26 @@ float noise(vec2 p) {
 		f.y);
 }
 
+// One shared swell field: the vertex displacement and the painted shading read
+// the same waves, so the bright crests sit on the real bumps instead of
+// sliding across them. y/z hold the analytic slope, which is the fake normal.
+// Long swells set the shape, two mid-scale chops carry the visible pattern —
+// a 37 m band alone reads as a flat sheet at any normal viewing distance.
+vec3 swell(vec2 q, float t) {
+	float a = q.x * 0.17 + t * 1.00;
+	float b = q.y * 0.21 - t * 0.77;
+	float c = (q.x + q.y) * 0.31 + t * 1.60;
+	float e = (q.x - q.y) * 0.55 - t * 2.10;
+	float f = (q.x * 0.72 + q.y * 0.34) + t * 1.25;
+	float h = sin(a) + sin(b) + 0.5 * sin(c) + 0.45 * sin(e) + 0.3 * sin(f);
+	vec2 g = vec2(0.17 * cos(a) + 0.155 * cos(c) + 0.247 * cos(e) + 0.216 * cos(f),
+		0.21 * cos(b) + 0.155 * cos(c) - 0.247 * cos(e) + 0.102 * cos(f));
+	return vec3(h, g);
+}
+
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	// Three crossing swells: enough to break up a huge flat sheet.
-	float w = sin(wp.x * 0.17 + TIME * wave_speed)
-		+ sin(wp.z * 0.21 - TIME * wave_speed * 0.77)
-		+ 0.5 * sin((wp.x + wp.z) * 0.31 + TIME * wave_speed * 1.6);
-	float lift = w * wave_height * 0.33;
+	float lift = swell(wp.xz, TIME * wave_speed).x * wave_height * 0.33;
 	VERTEX.y += lift;
 	wpos = wp + vec3(0.0, lift, 0.0);
 }
@@ -68,12 +98,40 @@ void fragment() {
 	float glitter = smoothstep(0.86, 1.18, n) * lane * fade;
 	col = mix(col, streak_color, clamp(glitter, 0.0, 1.0) * 0.85);
 
+	// --- Waves. The sheet is unshaded, so a wave only reads if its light and
+	// shade are painted: swells darken the troughs, brighten the crests, and the
+	// steepest crests pick up a pale cap.
+	float t = TIME * wave_speed;
+	vec3 sw = swell(wpos.xz, t);
+	float band = clamp(sw.x * 0.5, -1.0, 1.0);
+	// The swell fades out in the shallow water and far out, where a 2 m grid
+	// would start to shimmer.
+	float calm = mix(1.0, 0.45, shore) * (1.0 - smoothstep(110.0, 170.0, d));
+	col *= 1.0 + band * wave_contrast * calm;
+	float crest = smoothstep(0.38, 0.85, band);
+	// Fine ripple: it lives on a sub-metre scale, so it has to die out with the
+	// distance to the camera, or one pixel covers several noise cells and the
+	// sea breaks into axis-aligned tiles. In the fragment stage VERTEX already
+	// sits in camera space, so its length is that distance.
+	float cd = length(VERTEX);
+	float near = 1.0 - smoothstep(10.0, 55.0, cd);
+	float rip = noise(wpos.xz * 0.62 + vec2(t * 0.24, -t * 0.17)) - 0.5;
+	rip += 0.5 * (noise(wpos.xz * 1.85 - vec2(t * 0.42, t * 0.31)) - 0.5);
+	col *= 1.0 + rip * ripple_amount * (calm * 0.4 + near);
+	float cap = clamp(crest * crest_amount + max(rip, 0.0) * ripple_amount * near, 0.0, 1.0) * calm;
+	col = mix(col, crest_color, cap);
+
 	// A whisper of the current sky keeps the sea tied to the time of day
 	// without letting it take the sky's value wholesale.
 	col = mix(col, sky_tint, sky_tint_amount) * brightness;
 
 	ALBEDO = col;
-	// Glassy over the shelf, solid out deep: the backing sea plane must not
-	// double-blend through the middle of the bay.
-	ALPHA = mix(1.0, shore_alpha, shore);
+        // Glassy over the shelf, denser out deep.
+        float a = mix(deep_alpha, shore_alpha, shore);
+        // The backing sea is cut out under the near field, otherwise the two
+        // translucent sheets stack and the seabed stops showing through.
+        if (hole_radius > 0.0) {
+                a *= smoothstep(hole_radius - 14.0, hole_radius + 14.0, d);
+        }
+        ALPHA = a;
 }

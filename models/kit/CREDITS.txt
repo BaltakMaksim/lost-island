@@ -4,20 +4,20 @@ https://polyfork.dev/kit/nature-forest-kit-f29d6a
 License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 Attribution required in any distributed build, for example in the credits screen:
 
-    3D vegetation and rock models by Polyfork (polyfork.dev), CC BY 4.0
+	3D vegetation and rock models by Polyfork (polyfork.dev), CC BY 4.0
 
 Trees
-    tall-pine-tree-ab4108.glb   Tall Pine Tree    350 tris
-    birch-tree-181b33.glb       Birch Tree        619 tris
-    maple-tree-65fa12.glb       Maple Tree        422 tris
+	tall-pine-tree-ab4108.glb   Tall Pine Tree    350 tris
+	birch-tree-181b33.glb       Birch Tree        619 tris
+	maple-tree-65fa12.glb       Maple Tree        422 tris
 
 Ground cover
-    round-bush-cd2ac0.glb       Round Bush        573 tris
+	round-bush-cd2ac0.glb       Round Bush        573 tris
 
 Rocks
-    small-rock-db33a7.glb       Small Rock        202 tris
-    medium-rock-e08405.glb      Medium Rock       374 tris
-    large-boulder-a29b99.glb    Large Boulder     566 tris
+	small-rock-db33a7.glb       Small Rock        202 tris
+	medium-rock-e08405.glb      Medium Rock       374 tris
+	large-boulder-a29b99.glb    Large Boulder     566 tris
 
 All seven are untextured and carry their palette in vertex colours, matching the
 flat-shaded terrain material.

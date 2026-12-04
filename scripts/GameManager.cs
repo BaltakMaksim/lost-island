@@ -35,6 +35,11 @@ public partial class GameManager : Node
 			TimeOfDay = 0.735f; // 17:38, sun just above the ridge
 			_Frozen = true; // hold the light so the look can be judged
 		}
+		if (OS.GetCmdlineUserArgs().Contains("--debug-noon"))
+		{
+			TimeOfDay = 0.5f; // 12:00, full daylight
+			_Frozen = true;
+		}
 	}
 
 	public override void _Process(double delta)

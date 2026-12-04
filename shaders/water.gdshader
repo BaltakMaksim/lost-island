@@ -18,12 +18,10 @@ uniform float brightness = 1.0;
 uniform vec2 sun_dir = vec2(0.0, -1.0);
 uniform float wave_height = 0.18;
 uniform float wave_speed = 0.5;
-uniform float shore_inner = 50.0;
-uniform float shore_outer = 78.0;
 uniform float shore_alpha = 0.55;
 // Translucency out deep: enough to read the bottom and the submerged player,
 // still dense enough that the sea does not vanish into the floor.
-uniform float deep_alpha = 0.80;
+uniform float deep_alpha = 0.55;
 // Wave read-out: how much the swells darken troughs and brighten crests, and
 // how much white shows on the steepest crests. The sheet is unshaded, so the
 // whole wave pattern has to be painted into ALBEDO.
@@ -31,9 +29,18 @@ uniform float wave_contrast = 0.50;
 uniform float crest_amount = 0.30;
 uniform float ripple_amount = 0.20;
 uniform vec3 crest_color = vec3(0.78, 0.90, 0.92);
-// Radius of the hole punched in the backing sea (0 = no hole, used by the
-// near-field sheet that covers the island).
-uniform float hole_radius = 0.0;
+// Архипелаг: по вектору на остров. isl_shore = (центр.x, центр.z, полуось.a,
+// полуось.b) — отмель считается как эллипсово расстояние до берега.
+// isl_hole = (центр.x, центр.z, радиус, 0) — дыра в фоновом море под островом
+// (только когда make_holes > 0), чтобы две полупрозрачные толщи не складывались.
+uniform vec4 isl_shore[8];
+uniform vec4 isl_hole[8];
+uniform int island_count = 0;
+uniform float make_holes = 0.0;
+// Реки используют тот же шейдер, но вода у них всегда «мелководная».
+uniform float force_shallow = 0.0;
+// Поле блёсток привязано к этой точке (у ближнего моря она едет за игроком).
+uniform vec2 sea_center = vec2(0.0);
 
 varying vec3 wpos;
 
@@ -51,6 +58,20 @@ float noise(vec2 p) {
 		mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
 		mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
 		f.y);
+}
+
+// Расстояние до ближайшего берега (отрицательное внутри острова), эллипсово
+// приближение по полуосям — повороты береговых изгибов тут намеренно игнорируются.
+float coast_dist(vec2 q) {
+	float best = 1e9;
+	for (int i = 0; i < 8; i++) {
+		if (i >= island_count) break;
+		vec2 p = q - isl_shore[i].xy;
+		float e = length(p / max(isl_shore[i].zw, vec2(1.0)));
+		float r = 0.5 * (isl_shore[i].z + isl_shore[i].w);
+		best = min(best, (e - 1.0) * r);
+	}
+	return best;
 }
 
 // One shared swell field: the vertex displacement and the painted shading read
@@ -78,20 +99,23 @@ void vertex() {
 }
 
 void fragment() {
-	float d = length(wpos.xz);
-	// A wide bright shelf where the sea thins out around the island.
-	float shore = 1.0 - smoothstep(shore_inner, shore_outer, d);
+	// A wide bright shelf where the sea thins out around any island.
+	float dmin = coast_dist(wpos.xz);
+	float shore = clamp(1.0 - smoothstep(-30.0, 70.0, dmin) + force_shallow, 0.0, 1.0);
 
 	vec3 col = mix(deep_color, shallow_color, shore);
 
-	// Glitter confined to a lane pointing at the sun. The noise is sampled in
-	// (along, perp) space with a long stride across the lane, so the sparkle
-	// breaks into short horizontal dashes instead of one blurry blob.
+	// Glitter confined to a lane pointing at the sun, near any shore. The noise
+	// is sampled in (along, perp) space with a long stride across the lane, so
+	// the sparkle breaks into short horizontal dashes instead of one blurry blob.
+	vec2 rel = wpos.xz - sea_center;
 	vec2 dir = normalize(sun_dir);
-	float along = dot(wpos.xz, dir);
-	float perp = abs(dot(wpos.xz, vec2(-dir.y, dir.x)));
+	float along = dot(rel, dir);
+	float perp = abs(dot(rel, vec2(-dir.y, dir.x)));
 	float lane = exp(-pow(perp / 13.0, 2.0));
 	float fade = smoothstep(12.0, 45.0, along) * (1.0 - smoothstep(150.0, 280.0, along));
+	// Без берега рядом блёстки тоже не нужны — открытому океану положено быть матовым.
+	fade *= 1.0 - smoothstep(60.0, 260.0, dmin);
 
 	float n = noise(vec2(along * 0.055, perp * 0.34) + vec2(TIME * 0.30, TIME * 0.05));
 	n += 0.45 * noise(vec2(along * 0.19, perp * 0.9) - vec2(TIME * 0.55, 0.0));
@@ -106,7 +130,7 @@ void fragment() {
 	float band = clamp(sw.x * 0.5, -1.0, 1.0);
 	// The swell fades out in the shallow water and far out, where a 2 m grid
 	// would start to shimmer.
-	float calm = mix(1.0, 0.45, shore) * (1.0 - smoothstep(110.0, 170.0, d));
+	float calm = mix(1.0, 0.45, shore) * (1.0 - smoothstep(110.0, 170.0, max(dmin, 0.0)));
 	col *= 1.0 + band * wave_contrast * calm;
 	float crest = smoothstep(0.38, 0.85, band);
 	// Fine ripple: it lives on a sub-metre scale, so it has to die out with the
@@ -126,12 +150,18 @@ void fragment() {
 	col = mix(col, sky_tint, sky_tint_amount) * brightness;
 
 	ALBEDO = col;
-        // Glassy over the shelf, denser out deep.
-        float a = mix(deep_alpha, shore_alpha, shore);
-        // The backing sea is cut out under the near field, otherwise the two
-        // translucent sheets stack and the seabed stops showing through.
-        if (hole_radius > 0.0) {
-                a *= smoothstep(hole_radius - 14.0, hole_radius + 14.0, d);
-        }
-        ALPHA = a;
+	// Glassy over the shelf, denser out deep.
+	float a = mix(deep_alpha, shore_alpha, shore);
+	// The backing sea is cut out under the islands, otherwise the two
+	// translucent sheets stack and the seabed stops showing through.
+	if (make_holes > 0.0) {
+		for (int i = 0; i < 8; i++) {
+			if (i >= island_count) break;
+			float hr = isl_hole[i].z;
+			if (hr <= 0.0) continue;
+			float d = length(wpos.xz - isl_hole[i].xy);
+			a *= smoothstep(hr - 14.0, hr + 14.0, d);
+		}
+	}
+	ALPHA = a;
 }

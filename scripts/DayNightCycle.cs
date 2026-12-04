@@ -120,7 +120,15 @@ public partial class DayNightCycle : DirectionalLight3D
 		// Painting it with the horizon color alone washes the whole world beige.
 		_env.FogLightColor = top.Lerp(horizon, fire);
 		_env.FogLightEnergy = Mathf.Lerp(0.45f, 1.15f, day);
-		_env.FogDensity = Mathf.Lerp(0.0125f, 0.0021f, day);
+		float fogDay = Mathf.Lerp(0.0125f, 0.0021f, day);
+
+		// Под водой высотный туман ослепляет камеру (дно в паре метров — и то
+		// сплошная муть). Туман выключается сразу, как камера ушла под
+		// поверхность: мутность воды рисует сама полупрозрачная водная гладь.
+		var cam = GetViewport().GetCamera3D();
+		float under = cam != null ? Mathf.Clamp((-cam.GlobalPosition.Y - 0.05f) / 0.3f, 0f, 1f) : 0f;
+		_env.FogDensity = fogDay * Mathf.Lerp(1f, 0.03f, under);
+		_env.FogHeightDensity = Mathf.Lerp(2.5f, 0.02f, under);
 
 		_env.GlowIntensity = Mathf.Lerp(0.35f, 0.65f, fire);
 		_env.AdjustmentSaturation = Mathf.Lerp(1.22f, 1.45f, fire);

@@ -51,10 +51,11 @@ public partial class Hud : CanvasLayer
 		_game.Message += AddLog;
 		_game.GameOver += ShowEnd;
 		_inventory.Changed += OnInventoryChanged;
+		_stats.HealthDelta += ShowFloatingNumber;
 
 		_game.Say("День 1. Придёт зима: нужна еда, вода и огонь.");
 		_game.Say("WASD — идти, Shift — бег, E — действие, Tab — крафт.");
-		_game.Say("V — вид от 1-го/3-го лица, C — камера назад, Space/Ctrl — всплыть/нырнуть.");
+		_game.Say("V — вид от 1-го/3-го лица, C — камера назад, F — свободный полёт, Space/Ctrl — вверх/нырок.");
 
 		RefreshHotbar();
 		RefreshCraft();
@@ -407,6 +408,46 @@ public partial class Hud : CanvasLayer
 		while (_logLines.Count > 4)
 			_logLines.RemoveAt(0);
 		_log.Text = string.Join("\n", _logLines);
+	}
+
+	/// <summary>Цифра изменения здоровья над головой: «+» зелёный, «−» красный.
+	/// Выезжает вверх и гаснет ровно через секунду.</summary>
+	private void ShowFloatingNumber(float delta)
+	{
+		bool heal = delta >= 0f;
+		var label = new Label
+		{
+			Text = (heal ? "+" : "-") + Mathf.Abs(Mathf.Round(delta)),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			ZIndex = 20,
+		};
+		label.AddThemeFontSizeOverride("font_size", 28);
+		label.AddThemeColorOverride("font_color", heal ? new Color(0.35f, 0.95f, 0.4f) : new Color(0.95f, 0.28f, 0.22f));
+		label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.85f));
+		label.AddThemeConstantOverride("outline_size", 7);
+		_root.AddChild(label);
+
+		// Точка над головой игрока в экранных координатах. В первом лице голова
+		// стоит за камерой и проецируется неверно, поэтому для точки за камерой
+		// берём фиксированное место над прицелом.
+		Vector2 view = GetViewport().GetVisibleRect().Size;
+		Vector2 at;
+		Vector3 local = _interactor.ToLocal(_player.GlobalPosition + Vector3.Up * 2.05f);
+		if (local.Z < 0f)
+			at = _interactor.UnprojectPosition(_player.GlobalPosition + Vector3.Up * 2.05f);
+		else
+			at = view * 0.5f + new Vector2(0f, -90f);
+		at.X -= label.GetMinimumSize().X * 0.5f;
+		at.X = Mathf.Clamp(at.X, 8f, view.X - 70f);
+		at.Y = Mathf.Clamp(at.Y, 64f, view.Y * 0.5f - 130f);
+		label.Position = at;
+
+		var tween = CreateTween();
+		tween.SetParallel(true);
+		tween.TweenProperty(label, "position:y", at.Y - 64f, 1f)
+			.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+		tween.TweenProperty(label, "modulate:a", 0f, 0.5f).SetDelay(0.5f);
+		tween.TweenCallback(Callable.From(label.QueueFree)).SetDelay(1f);
 	}
 
 	private void ShowEnd(string title, string reason)

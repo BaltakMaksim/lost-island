@@ -1,52 +1,52 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene format=3 uid="uid://c4a7cup5opt7u"]
 
-[ext_resource type="Script" path="res://scripts/Main.cs" id="1_main"]
-[ext_resource type="Script" path="res://scripts/WorldGenerator.cs" id="2_world"]
-[ext_resource type="Script" path="res://scripts/DayNightCycle.cs" id="3_sun"]
-[ext_resource type="Script" path="res://scripts/PlayerController.cs" id="4_player"]
-[ext_resource type="Script" path="res://scripts/Interactor.cs" id="5_interactor"]
-[ext_resource type="Script" path="res://scripts/PlayerStats.cs" id="6_stats"]
-[ext_resource type="Script" path="res://scripts/Inventory.cs" id="7_inventory"]
-[ext_resource type="Script" path="res://scripts/Hud.cs" id="8_hud"]
-[ext_resource type="PackedScene" path="res://models/character/man-player.glb" id="9_char"]
+[ext_resource type="Script" uid="uid://dm5ninrv3xceo" path="res://scripts/Main.cs" id="1_main"]
+[ext_resource type="Script" uid="uid://jit3edlrkn7y" path="res://scripts/WorldGenerator.cs" id="2_world"]
+[ext_resource type="Script" uid="uid://brl224kok8b7t" path="res://scripts/DayNightCycle.cs" id="3_sun"]
+[ext_resource type="Script" uid="uid://xlh1bqvbpl6r" path="res://scripts/PlayerController.cs" id="4_player"]
+[ext_resource type="Script" uid="uid://uxx2xc47yo7a" path="res://scripts/Interactor.cs" id="5_interactor"]
+[ext_resource type="Script" uid="uid://cf580ic06frjv" path="res://scripts/PlayerStats.cs" id="6_stats"]
+[ext_resource type="Script" uid="uid://dooeoc3prvrvk" path="res://scripts/Inventory.cs" id="7_inventory"]
+[ext_resource type="Script" uid="uid://cvv6w8t0era7o" path="res://scripts/Hud.cs" id="8_hud"]
+[ext_resource type="PackedScene" uid="uid://dv2yfslr1l3uf" path="res://models/character/man-player.glb" id="9_char"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
 height = 1.8
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" unique_id=225175439]
 script = ExtResource("1_main")
 
-[node name="World" type="Node3D" parent="."]
+[node name="World" type="Node3D" parent="." unique_id=355129385]
 script = ExtResource("2_world")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=450577225]
 script = ExtResource("3_sun")
 
-[node name="Player" type="CharacterBody3D" parent="."]
+[node name="Player" type="CharacterBody3D" parent="." unique_id=1967798206]
 collision_mask = 3
 script = ExtResource("4_player")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
-position = Vector3(0, 0.9, 0)
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=1153844907]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
 shape = SubResource("CapsuleShape3D_body")
 
-[node name="Model" parent="Player" instance=ExtResource("9_char")]
-rotation = Vector3(0, 3.1415927, 0)
+[node name="Model" parent="Player" unique_id=1796623611 instance=ExtResource("9_char")]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 0)
 
-[node name="CameraPivot" type="Node3D" parent="Player"]
-position = Vector3(0, 1.5, 0)
+[node name="CameraPivot" type="Node3D" parent="Player" unique_id=1128111099]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
 
-[node name="Camera3D" type="Camera3D" parent="Player/CameraPivot"]
-position = Vector3(0, 0.35, 3.2)
+[node name="Camera3D" type="Camera3D" parent="Player/CameraPivot" unique_id=2144584122]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 3.2)
 current = true
 script = ExtResource("5_interactor")
 
-[node name="Stats" type="Node" parent="Player"]
+[node name="Stats" type="Node" parent="Player" unique_id=1599275535]
 script = ExtResource("6_stats")
 
-[node name="Inventory" type="Node" parent="Player"]
+[node name="Inventory" type="Node" parent="Player" unique_id=1560095881]
 script = ExtResource("7_inventory")
 
-[node name="Hud" type="CanvasLayer" parent="."]
+[node name="Hud" type="CanvasLayer" parent="." unique_id=1623419327]
 script = ExtResource("8_hud")

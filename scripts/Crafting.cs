@@ -8,6 +8,8 @@ public class Recipe
 	public string CostText { get; init; } = "";
 	public (Item Item, int Count)[] Cost { get; init; } = Array.Empty<(Item, int)>();
 	public Action<PlayerController>? Action { get; init; }
+	/// <summary>Требует стоять у воды (плот ставим только на воду).</summary>
+	public bool NeedsWater { get; init; }
 }
 
 public static class Crafting
@@ -23,6 +25,18 @@ public static class Crafting
 			{
 				p.GetNode<Inventory>("Inventory").Add(Item.Axe);
 				GameManager.Instance.Say("Топор грубый, но рубит.");
+			},
+		},
+		new Recipe
+		{
+			// Дороже топора, но дешевле костра: кирка — камень с веткой, а не весь запас.
+			Name = "Кирка",
+			CostText = "камни 4, ветки 3",
+			Cost = new[] { (Item.Stone, 4), (Item.Wood, 3) },
+			Action = p =>
+			{
+				p.GetNode<Inventory>("Inventory").Add(Item.Pickaxe);
+				GameManager.Instance.Say("Кирка тяжёлая. Валуны ей по зубам.");
 			},
 		},
 		new Recipe
@@ -45,13 +59,23 @@ public static class Crafting
 		},
 		new Recipe
 		{
-			Name = "ПЛОТ — побег",
-			CostText = "дерево 15, камень 8",
+			// Плот больше не даёт победу: это переправа между островами.
+			Name = "Плот",
+			CostText = "дерево 15, камень 8 · только у воды",
 			Cost = new[] { (Item.Wood, 15), (Item.Stone, 8) },
-			Action = _ => GameManager.Instance.Win(
-				"Ты сбежал!",
-				$"День {GameManager.Instance.Day}. Плот уносит тебя за горизонт. " +
-				"Остров остаётся позади — со всем, что ты на нём сделал."),
+			NeedsWater = true,
+			Action = p =>
+			{
+				var facing = -p.GlobalTransform.Basis.Z;
+				if (!WorldGenerator.Instance.SpawnRaft(p.GlobalPosition, facing))
+				{
+					// Дёшево не отдаём: материалы возвращаем, если воды рядом нет.
+					var inv = p.GetNode<Inventory>("Inventory");
+					inv.Add(Item.Wood, 15);
+					inv.Add(Item.Stone, 8);
+					GameManager.Instance.Say("Плоту нужна вода — подойди к берегу.");
+				}
+			},
 		},
 	};
 
@@ -63,12 +87,36 @@ public static class Crafting
 		return true;
 	}
 
+	/// <summary>Нельзя ли крафт прямо сейчас (материалы + условия места).</summary>
+	public static bool CanCraft(Recipe recipe, PlayerController player)
+	{
+		if (!CanAfford(recipe, player.GetNode<Inventory>("Inventory")))
+			return false;
+		if (recipe.NeedsWater && !WorldGenerator.Instance.IsNearWater(player.GlobalPosition))
+			return false;
+		return true;
+	}
+
+	public static string BlockedReason(Recipe recipe, PlayerController player)
+	{
+		if (recipe.NeedsWater && !WorldGenerator.Instance.IsNearWater(player.GlobalPosition))
+			return "нужна вода рядом";
+		if (!CanAfford(recipe, player.GetNode<Inventory>("Inventory")))
+			return "мало материалов";
+		return "";
+	}
+
 	public static bool TryCraft(Recipe recipe, PlayerController player)
 	{
 		var inv = player.GetNode<Inventory>("Inventory");
 		if (!CanAfford(recipe, inv))
 		{
 			GameManager.Instance.Say($"Не хватает материалов для «{recipe.Name}».");
+			return false;
+		}
+		if (recipe.NeedsWater && !WorldGenerator.Instance.IsNearWater(player.GlobalPosition))
+		{
+			GameManager.Instance.Say("Плот ставится только на воду — подойди к берегу.");
 			return false;
 		}
 

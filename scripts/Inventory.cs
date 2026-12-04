@@ -8,6 +8,7 @@ public enum Item
 	Stone,
 	Berries,
 	Axe,
+	Pickaxe,
 	CampfireKit,
 }
 
@@ -19,6 +20,7 @@ public static class Items
 		Item.Stone => "Камень",
 		Item.Berries => "Ягоды",
 		Item.Axe => "Топор",
+		Item.Pickaxe => "Кирка",
 		Item.CampfireKit => "Костёр",
 		_ => "?",
 	};
@@ -29,6 +31,7 @@ public static class Items
 		Item.Stone => "🪨",
 		Item.Berries => "🫐",
 		Item.Axe => "🪓",
+		Item.Pickaxe => "⛏️",
 		Item.CampfireKit => "🔥",
 		_ => "?",
 	};
@@ -36,6 +39,7 @@ public static class Items
 	public static int MaxStack(Item item) => item switch
 	{
 		Item.Axe => 1,
+		Item.Pickaxe => 1,
 		Item.CampfireKit => 3,
 		_ => 50,
 	};

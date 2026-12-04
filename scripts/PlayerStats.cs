@@ -21,6 +21,10 @@ public partial class PlayerStats : Node
 
 	[Signal] public delegate void ChangedEventHandler();
 
+	/// <summary>Разовое изменение здоровья: + лечение, − урон. Нужен HUD для
+	/// плавающей цифры над головой.</summary>
+	[Signal] public delegate void HealthDeltaEventHandler(float delta);
+
 	public override void _Process(double delta)
 	{
 		if (GameManager.Instance.IsGameOver)
@@ -57,6 +61,8 @@ public partial class PlayerStats : Node
 	public void Eat(float amount)
 	{
 		Hunger = Mathf.Min(MaxHunger, Hunger + amount);
+		// Ягоды заживляют раны: +2 к здоровью.
+		Heal(2f);
 		GameManager.Instance.Say("Ты поел ягод. Не пир, но помогает.");
 		EmitSignal(SignalName.Changed);
 	}
@@ -71,12 +77,14 @@ public partial class PlayerStats : Node
 	public void Heal(float amount)
 	{
 		Health = Mathf.Min(MaxHealth, Health + amount);
+		EmitSignal(SignalName.HealthDelta, amount);
 		EmitSignal(SignalName.Changed);
 	}
 
 	public void Damage(float amount)
 	{
 		Health = Mathf.Max(0f, Health - amount);
+		EmitSignal(SignalName.HealthDelta, -amount);
 		EmitSignal(SignalName.Changed);
 	}
 

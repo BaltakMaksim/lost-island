@@ -570,13 +570,15 @@ func _cmd_eval(params: Dictionary) -> void:
 		_send_response({"error": "No code provided"})
 		return
 
-	# Wrap user code in a function so we can capture the return value
+	# Wrap user code in a function so we can capture the return value.
+	# Отступы — пробелами: пользовательский код приходит с пробелами,
+	# таб-отступ смешивает стили и GDScript не компилируется.
 	var script_source: String = """extends Node
 
 func execute():
-	var __result = null
-	__result = await _run()
-	return __result
+    var __result = null
+    __result = await _run()
+    return __result
 
 func _run():
 %s
@@ -607,7 +609,7 @@ func _indent_code(code: String) -> String:
 	var lines: PackedStringArray = code.split("\n")
 	var indented: String = ""
 	for line in lines:
-		indented += "\t" + line + "\n"
+		indented += "    " + line + "\n"
 	return indented
 
 
